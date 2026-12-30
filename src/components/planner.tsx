@@ -161,7 +161,11 @@ export function Planner({
         >
           <span>{t.done && <Icon icon={Tick02Icon} size={15} />}</span>
         </button>
-        <button className="rowtitle" onClick={() => edit(t.date, t)}>
+        <button
+          className="rowtitle"
+          disabled={busy}
+          onClick={() => edit(t.date, t)}
+        >
           <strong className={t.done ? "completed" : ""}>{t.title}</strong>
           <small>
             {t.date < today && !t.done && format(t.date) + " · "}
@@ -286,6 +290,7 @@ export function Planner({
                           </Button>
                           <Button
                             variant="ghost"
+                            disabled={busy}
                             onClick={() => edit(day, next)}
                           >
                             Edit

@@ -101,7 +101,16 @@ function App() {
                     setError("Storage changed. Please try again.")
                     return
                   }
-                  setVault(await openPlan(password, raw))
+                  const opened = await openPlan(password, raw)
+                  const current = localStorage.getItem(storageKey)
+                  if (current !== opened.raw) {
+                    setExisting(current !== null)
+                    setError(
+                      "Your plan changed in another tab. Unlock it again."
+                    )
+                    return
+                  }
+                  setVault(opened)
                   setExisting(true)
                   setError("")
                 } catch {
