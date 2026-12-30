@@ -1,0 +1,215 @@
+@layer components {
+  .gate {
+    @apply grid min-h-svh place-items-center p-4;
+  }
+  .gate form,
+  dialog form {
+    @apply grid min-w-0 gap-4;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gate label,
+  dialog label {
+    @apply grid min-w-0 gap-2 text-sm font-medium;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gate p,
+  .planner small,
+  .headline p,
+  .focus-card p,
+  .gate small,
+  .history small {
+    @apply text-sm text-muted-foreground;
+  }
+  .gate small,
+  .planner small,
+  .history small {
+    @apply text-xs;
+  }
+  .planner h2,
+  dialog h2,
+  dialog h3 {
+    @apply text-base font-medium;
+  }
+  .line {
+    @apply flex items-center justify-between gap-3;
+  }
+  .headline,
+  .tools {
+    @apply mb-6;
+  }
+  .headline p {
+    @apply mt-1;
+  }
+  .tools > div:first-child {
+    @apply flex rounded-lg border p-1;
+  }
+  .dashboard {
+    @apply grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px];
+  }
+  .stack {
+    @apply flex min-w-0 flex-col gap-6;
+  }
+  aside.stack {
+    @apply grid items-start sm:grid-cols-2 xl:grid-cols-1;
+  }
+  .focus-card {
+    @apply grid gap-3 wrap-anywhere;
+  }
+  .focus-card h2 {
+    @apply text-xl font-semibold tracking-tight;
+  }
+  .focus-card p {
+    @apply max-w-prose leading-relaxed whitespace-pre-line;
+  }
+  .focus-card > div:last-child {
+    @apply mt-2;
+  }
+  .eyebrow,
+  .agenda small {
+    @apply flex items-center gap-2 text-sm text-muted-foreground;
+  }
+  .agenda .line,
+  .mini .line {
+    @apply mb-3;
+  }
+  .agenda .study:last-child {
+    @apply -mb-3;
+  }
+  .study {
+    @apply flex min-h-14 items-center gap-1;
+  }
+  .study + .study,
+  .weekday + .weekday {
+    @apply border-t;
+  }
+  .check {
+    @apply -ml-2 grid size-9 shrink-0 place-items-center;
+  }
+  .check span {
+    @apply grid size-5 place-items-center rounded-full border border-input;
+  }
+  .check[aria-pressed="true"] span {
+    @apply border-primary bg-primary text-primary-foreground;
+  }
+  .rowtitle {
+    @apply flex min-w-0 flex-1 items-center gap-3 py-3 text-left text-sm;
+  }
+  .rowtitle strong {
+    @apply flex-1 font-medium wrap-anywhere;
+  }
+  .rowtitle svg,
+  .rowtitle small {
+    @apply shrink-0 text-xs text-muted-foreground;
+  }
+  .completed {
+    @apply text-muted-foreground line-through;
+  }
+  .calendar {
+    @apply grid grid-cols-7 text-center text-sm;
+  }
+  .calendar > span {
+    @apply py-2 text-xs text-muted-foreground;
+  }
+  .calendar button {
+    @apply relative flex min-h-10 flex-col items-center rounded-md hover:bg-muted;
+  }
+  .calendar b {
+    @apply grid size-9 max-w-full place-items-center rounded-md font-normal;
+  }
+  .dim {
+    @apply text-muted-foreground;
+  }
+  .calendar [aria-current] b {
+    @apply ring-1 ring-border;
+  }
+  .calendar [aria-pressed="true"] b {
+    @apply bg-primary text-primary-foreground;
+  }
+  .calendar i {
+    @apply absolute top-7 size-1 rounded-full bg-foreground;
+  }
+  .calendar i.finished {
+    @apply bg-muted-foreground;
+  }
+  .calendar [aria-pressed="true"] i {
+    @apply bg-primary-foreground;
+  }
+  .progress {
+    @apply grid gap-4;
+  }
+  .progress strong {
+    @apply text-sm font-medium tabular-nums;
+  }
+  .weekday {
+    @apply grid grid-cols-[1fr_auto] items-center gap-2 py-2 lg:flex lg:gap-5;
+  }
+  .weekday > button:first-child {
+    @apply min-h-10 w-28 text-left text-sm font-medium;
+  }
+  .weekday .current {
+    @apply underline underline-offset-4;
+  }
+  .weekday > div {
+    @apply col-span-2 row-start-2 min-w-0 flex-1 empty:hidden;
+  }
+  .large {
+    @apply lg:gap-1;
+  }
+  .large button {
+    @apply lg:min-h-28 lg:items-start lg:border lg:p-1;
+  }
+  .large i {
+    @apply lg:hidden;
+  }
+  .large small,
+  .large em {
+    @apply hidden p-1 lg:block;
+  }
+  .large em {
+    @apply w-full truncate text-left text-xs not-italic;
+  }
+  dialog {
+    @apply m-auto max-h-[90dvh] w-[min(92%,480px)] overscroll-contain rounded-xl border bg-background p-5 text-foreground shadow-lg backdrop:bg-black/50;
+  }
+  body:has(dialog[open]) {
+    overflow: hidden;
+  }
+  dialog form {
+    @apply mt-4;
+  }
+  dialog textarea {
+    @apply max-h-32 min-h-20;
+  }
+  .fields {
+    @apply grid grid-cols-[2fr_1fr] gap-3;
+  }
+  dialog form > button[type="button"] {
+    @apply justify-self-start;
+  }
+  .actions {
+    @apply flex justify-end gap-3;
+  }
+  .history {
+    @apply mt-5 grid gap-2 border-t pt-4 text-sm wrap-anywhere;
+  }
+  .history summary {
+    @apply cursor-pointer py-1;
+  }
+  .planner button:focus-visible,
+  .history summary:focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+  .planner [role="alert"],
+  .gate [role="alert"] {
+    @apply text-sm text-destructive;
+  }
+  @media (hover: hover) {
+    .rowtitle:hover strong,
+    .weekday > button:hover {
+      @apply underline underline-offset-4;
+    }
+    .check:hover span {
+      @apply border-primary;
+    }
+  }
+}
