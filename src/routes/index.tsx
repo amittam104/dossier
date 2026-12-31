@@ -1,169 +1,390 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { LockKeyIcon } from "@hugeicons/core-free-icons"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Brand } from "@/components/workspace"
 import { Card, CardContent } from "@/components/ui/card"
 import { Planner } from "@/components/planner"
-import { openPlan, savePlan, storageKey } from "@/lib/vault"
-import { revise } from "@/lib/plan"
+import {
+  ApiError,
+  createPlanItem,
+  fetchMe,
+  fetchPlan,
+  updateMe,
+  updatePlanItem,
+} from "@/lib/api"
+import type { UserProfile } from "@/lib/api"
+import type { Mutation } from "@/components/editor"
+import { starter, todayInTimeZone } from "@/lib/plan"
+import type { Item, Topic } from "@/lib/plan"
+import { storageKey } from "@/lib/vault"
 
 export const Route = createFileRoute("/")({ component: App })
 
+type Loaded = { user: UserProfile; items: Array<Item> }
+
+function upsertItem(items: Array<Item>, item: Item) {
+  return items.some((existing) => existing.id === item.id)
+    ? items.map((existing) => (existing.id === item.id ? item : existing))
+    : [...items, item]
+}
+
 function App() {
-  const [vault, setVault] = useState<Awaited<
-    ReturnType<typeof openPlan>
-  > | null>(null)
-  const [existing, setExisting] = useState<boolean>()
+  const [data, setData] = useState<Loaded | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  useEffect(() => {
-    function check() {
-      try {
-        setExisting(localStorage.getItem(storageKey) !== null)
-      } catch {
-        setError("Allow local storage to use this planner.")
-      }
+  const [denied, setDenied] = useState<{
+    status: number
+    message: string
+  } | null>(null)
+  const [localVaultExists, setLocalVaultExists] = useState(false)
+  const loadSeq = useRef(0)
+  const dataSeq = useRef(0)
+  const starterRef = useRef<{
+    today: string
+    mutations: Array<{ id: string; requestId: string }>
+  } | null>(null)
+
+  const applyData = useCallback(
+    (updater: (current: Loaded | null) => Loaded | null) => {
+      dataSeq.current += 1
+      setData(updater)
+    },
+    []
+  )
+
+  const checkLocalVault = useCallback(() => {
+    try {
+      setLocalVaultExists(localStorage.getItem(storageKey) !== null)
+    } catch {
+      setLocalVaultExists(false)
     }
-    check()
-    function changed(event: StorageEvent) {
-      if (event.key === storageKey || !event.key) {
-        setVault(null)
-        check()
-        setError("Your plan changed in another tab. Unlock it again.")
-      }
-    }
-    window.addEventListener("storage", changed)
-    return () => window.removeEventListener("storage", changed)
   }, [])
-  if (vault)
+
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current
+    setLoading(true)
+    setError("")
+    setDenied(null)
+    try {
+      const [user, items] = await Promise.all([fetchMe(), fetchPlan()])
+      if (seq !== loadSeq.current) return
+      let nextUser = user
+      const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (user.timezone === "UTC" && browserZone && browserZone !== "UTC") {
+        try {
+          nextUser = await updateMe({ timezone: browserZone })
+        } catch {
+          nextUser = user
+        }
+      }
+      if (seq !== loadSeq.current) return
+      dataSeq.current += 1
+      setData({ user: nextUser, items })
+      setLocked(false)
+    } catch (cause) {
+      if (seq !== loadSeq.current) return
+      if (
+        cause instanceof ApiError &&
+        (cause.status === 401 || cause.status === 403)
+      ) {
+        setDenied({ status: cause.status, message: cause.message })
+        setData(null)
+      } else {
+        setError(
+          cause instanceof Error ? cause.message : "Could not load your plan."
+        )
+      }
+    } finally {
+      if (seq === loadSeq.current) setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    checkLocalVault()
+    void load()
+    function onStorage(event: StorageEvent) {
+      if (event.key === storageKey || !event.key) checkLocalVault()
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [checkLocalVault, load])
+
+  const handleAuthError = useCallback((cause: unknown) => {
+    if (
+      cause instanceof ApiError &&
+      (cause.status === 401 || cause.status === 403)
+    ) {
+      dataSeq.current += 1
+      setDenied({ status: cause.status, message: cause.message })
+      setData(null)
+      return true
+    }
+    return false
+  }, [])
+
+  const refresh = useCallback(async () => {
+    const seq = ++dataSeq.current
+    try {
+      const [user, items] = await Promise.all([fetchMe(), fetchPlan()])
+      if (seq !== dataSeq.current) return
+      setData((current) => (current ? { user, items } : current))
+    } catch (cause) {
+      handleAuthError(cause)
+    }
+  }, [handleAuthError])
+
+  const hasData = data !== null
+  useEffect(() => {
+    if (!hasData) return
+    function refreshIfVisible() {
+      if (document.visibilityState === "visible") void refresh()
+    }
+    document.addEventListener("visibilitychange", refreshIfVisible)
+    window.addEventListener("focus", refreshIfVisible)
+    window.addEventListener("online", refreshIfVisible)
+    return () => {
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+      window.removeEventListener("focus", refreshIfVisible)
+      window.removeEventListener("online", refreshIfVisible)
+    }
+  }, [hasData, refresh])
+
+  async function save(
+    topic: Topic,
+    prior: Item | undefined,
+    mutation: Mutation
+  ): Promise<"saved" | "conflict" | "error"> {
+    dataSeq.current += 1
+    setBusy(true)
+    setError("")
+    try {
+      let item: Item
+      if (prior) {
+        item = await updatePlanItem(prior.id, {
+          requestId: mutation.requestId,
+          expectedRevision: prior.revision ?? 1,
+          title: topic.title,
+          date: topic.date,
+          minutes: topic.minutes,
+          notes: topic.notes,
+          done: topic.done,
+        })
+      } else {
+        if (!mutation.id) throw new Error("Missing item id.")
+        item = await createPlanItem({
+          requestId: mutation.requestId,
+          id: mutation.id,
+          title: topic.title,
+          date: topic.date,
+          minutes: topic.minutes,
+          notes: topic.notes,
+        })
+      }
+      applyData((current) =>
+        current
+          ? { ...current, items: upsertItem(current.items, item) }
+          : current
+      )
+      return "saved"
+    } catch (cause) {
+      if (handleAuthError(cause)) return "error"
+      if (cause instanceof ApiError && cause.status === 409 && cause.item) {
+        const conflicted = cause.item
+        applyData((current) =>
+          current
+            ? { ...current, items: upsertItem(current.items, conflicted) }
+            : current
+        )
+        setError(
+          "This item changed on another device. The latest version is shown; reopen it to edit."
+        )
+        return "conflict"
+      }
+      setError(
+        cause instanceof Error ? cause.message : "Could not save. Try again."
+      )
+      return "error"
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function changeSettings(n: number) {
+    dataSeq.current += 1
+    setError("")
+    try {
+      const user = await updateMe({ defaultStudyMinutes: n })
+      applyData((current) => (current ? { ...current, user } : current))
+      return true
+    } catch (cause) {
+      if (handleAuthError(cause)) return false
+      return false
+    }
+  }
+
+  async function onImported() {
+    const seq = ++dataSeq.current
+    try {
+      const [user, items] = await Promise.all([fetchMe(), fetchPlan()])
+      if (seq !== dataSeq.current) return
+      applyData((current) => (current ? { user, items } : current))
+      checkLocalVault()
+    } catch (cause) {
+      handleAuthError(cause)
+    }
+  }
+
+  async function addStarter() {
+    if (!data) return
+    dataSeq.current += 1
+    setBusy(true)
+    setError("")
+    try {
+      const today = todayInTimeZone(data.user.timezone)
+      const seed = starter(today)
+      if (!starterRef.current || starterRef.current.today !== today) {
+        starterRef.current = {
+          today,
+          mutations: seed.map(() => ({
+            id: crypto.randomUUID(),
+            requestId: crypto.randomUUID(),
+          })),
+        }
+      }
+      const mutations = starterRef.current.mutations
+      for (let index = 0; index < seed.length; index += 1) {
+        const item = seed[index]
+        const mutation = mutations[index]
+        const created = await createPlanItem({
+          requestId: mutation.requestId,
+          id: mutation.id,
+          title: item.title,
+          date: item.date,
+          minutes: item.minutes,
+          notes: item.notes,
+        })
+        applyData((current) =>
+          current
+            ? { ...current, items: upsertItem(current.items, created) }
+            : current
+        )
+      }
+      starterRef.current = null
+    } catch (cause) {
+      if (handleAuthError(cause)) return
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not add the starter plan."
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (denied)
     return (
-      <Planner
-        items={vault.items}
-        busy={busy}
-        error={error}
-        clearError={() => setError("")}
-        lock={() => {
-          setVault(null)
-          setError("")
-        }}
-        save={async (topic, prior) => {
-          setBusy(true)
-          setError("")
-          try {
-            const updated = revise(topic, prior)
-            const items = prior
-              ? vault.items.map((i) => (i.id === prior.id ? updated : i))
-              : [...vault.items, updated]
-            const next = await savePlan({ ...vault, items })
-            setVault((current) => (current === vault ? next : current))
-            return true
-          } catch {
-            setError(
-              "Not saved. Check browser storage or reload to pick up changes from another tab."
-            )
-            return false
-          } finally {
-            setBusy(false)
-          }
-        }}
-      />
+      <main className="gate">
+        <Card className="w-full max-w-md">
+          <CardContent className="grid gap-5">
+            <Brand />
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Dossier is private
+            </h1>
+            <p role="alert">{denied.message}</p>
+            <p className="text-sm text-muted-foreground">
+              Open Dossier through Cloudflare Access and sign in with the
+              allowed account.
+            </p>
+            <div>
+              <Button onClick={() => window.location.reload()}>Reload</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </main>
     )
-  return (
-    <main className="gate">
-      <Card className="w-full max-w-md">
-        <CardContent className="grid gap-5">
-          <Brand />
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {existing === undefined
-              ? "Study planner"
-              : existing
-                ? "Unlock your plan"
-                : "Your study planner"}
-          </h1>
-          {existing !== undefined && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault()
-                const data = new FormData(e.currentTarget)
-                const password = String(data.get("password"))
-                if (!existing && password !== data.get("confirm")) {
-                  setError("Passwords must match.")
-                  return
-                }
-                setBusy(true)
-                try {
-                  const raw = localStorage.getItem(storageKey)
-                  if (!!raw !== existing) {
-                    setExisting(!!raw)
-                    setError("Storage changed. Please try again.")
-                    return
-                  }
-                  const opened = await openPlan(password, raw)
-                  const current = localStorage.getItem(storageKey)
-                  if (current !== opened.raw) {
-                    setExisting(current !== null)
-                    setError(
-                      "Your plan changed in another tab. Unlock it again."
-                    )
-                    return
-                  }
-                  setVault(opened)
-                  setExisting(true)
-                  setError("")
-                } catch {
-                  setError(
-                    existing
-                      ? "Could not unlock this plan. Check your password."
-                      : "Could not save. Use localhost or HTTPS and allow browser storage."
-                  )
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              <p>
-                {existing
-                  ? "Enter your password to see your study schedule."
-                  : "Start with an editable regulatory affairs plan. Choose a password to encrypt it in this browser."}
-              </p>
-              <label>
-                {existing ? "Password" : "Create password"}
-                <Input
-                  required
-                  minLength={10}
-                  type="password"
-                  name="password"
-                  placeholder="At least 10 characters"
-                  autoComplete={existing ? "current-password" : "new-password"}
-                />
-              </label>
-              {!existing && (
-                <label>
-                  Confirm password
-                  <Input
-                    required
-                    type="password"
-                    name="confirm"
-                    autoComplete="new-password"
-                  />
-                </label>
-              )}
-              <Button type="submit" disabled={busy}>
+
+  if (loading)
+    return (
+      <main className="gate">
+        <Card className="w-full max-w-md">
+          <CardContent className="grid gap-4">
+            <Brand />
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Opening your plan
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Loading your synced study schedule…
+            </p>
+          </CardContent>
+        </Card>
+      </main>
+    )
+
+  if (locked)
+    return (
+      <main className="gate">
+        <Card className="w-full max-w-md">
+          <CardContent className="grid gap-5">
+            <Brand />
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Plan locked
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Unlock to load your synced plan again. Your browser session stays
+              signed in through Cloudflare Access.
+            </p>
+            <div>
+              <Button onClick={() => void load()}>
                 <HugeiconsIcon icon={LockKeyIcon} />
-                {existing ? "Unlock plan" : "Create private plan"}
+                Unlock plan
               </Button>
-              <small>
-                Only on this browser. No sync or password recovery. Clearing
-                site data removes your plan.
-              </small>
-            </form>
-          )}
-          {error && <p role="alert">{error}</p>}
-        </CardContent>
-      </Card>
-    </main>
+            </div>
+          </CardContent>
+        </Card>
+      </main>
+    )
+
+  if (!data)
+    return (
+      <main className="gate">
+        <Card className="w-full max-w-md">
+          <CardContent className="grid gap-5">
+            <Brand />
+            <h1 className="text-2xl font-semibold tracking-tight">
+              Could not open Dossier
+            </h1>
+            {error && <p role="alert">{error}</p>}
+            <div>
+              <Button onClick={() => void load()}>Try again</Button>
+            </div>
+          </CardContent>
+        </Card>
+      </main>
+    )
+
+  return (
+    <Planner
+      items={data.items}
+      user={data.user}
+      busy={busy}
+      error={error}
+      clearError={() => setError("")}
+      lock={() => {
+        dataSeq.current += 1
+        setData(null)
+        setLocked(true)
+        setError("")
+      }}
+      save={save}
+      changeSettings={changeSettings}
+      localVaultExists={localVaultExists}
+      onImported={onImported}
+      addStarter={addStarter}
+    />
   )
 }

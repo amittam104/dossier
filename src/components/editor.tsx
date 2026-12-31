@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 
+export type Mutation = { id?: string; requestId: string }
 export type Actions = {
   busy: boolean
   error: string
-  save: (topic: Topic, item?: Item) => Promise<boolean>
+  save: (topic: Topic, item?: Item, mutation?: Mutation) => Promise<boolean>
 }
 export function Editor({
   item,
@@ -20,8 +21,16 @@ export function Editor({
   busy,
   error,
   save,
-}: Actions & { item?: Item; minutes: number; day: string; close: () => void }) {
+  userId,
+}: Actions & {
+  item?: Item
+  minutes: number
+  day: string
+  close: () => void
+  userId?: string
+}) {
   const ref = useRef<HTMLDialogElement>(null)
+  const mutationRef = useRef<Mutation | null>(null)
   const [date, setDate] = useState(day)
   const [title, setTitle] = useState(item?.title ?? "")
   useEffect(() => {
@@ -52,6 +61,11 @@ export function Editor({
         onSubmit={(e) => {
           e.preventDefault()
           const data = new FormData(e.currentTarget)
+          if (!mutationRef.current)
+            mutationRef.current = {
+              id: item?.id ?? crypto.randomUUID(),
+              requestId: crypto.randomUUID(),
+            }
           void save(
             {
               title: title.trim(),
@@ -60,7 +74,8 @@ export function Editor({
               notes: String(data.get("notes")).trim(),
               done: item?.done ?? false,
             },
-            item
+            item,
+            mutationRef.current
           )
         }}
       >
@@ -136,28 +151,78 @@ export function Editor({
           {item.history
             .map((entry, i) => {
               const before = i ? item.history[i - 1] : undefined
-              const action = !before
-                ? "Created"
+              const derived = !before
+                ? "created"
                 : before.done !== entry.done
                   ? entry.done
-                    ? "Completed"
-                    : "Reopened"
+                    ? "completed"
+                    : "reopened"
                   : before.date !== entry.date
-                    ? "Rescheduled"
-                    : "Edited"
+                    ? "rescheduled"
+                    : "edited"
+              const action = entry.action ?? derived
+              const label =
+                action === "unknown"
+                  ? "Historical entry · action unknown"
+                  : action.charAt(0).toUpperCase() + action.slice(1)
+              const actor =
+                entry.actor === undefined
+                  ? ""
+                  : entry.actor === "unknown"
+                    ? "Actor unknown"
+                    : entry.actor === userId
+                      ? "By you"
+                      : `Actor ${entry.actor}`
+              const unknown = new Set(entry.unknownFields ?? [])
+              const beforeUnknown = new Set(before?.unknownFields ?? [])
+              const dateKnown = !unknown.has("date")
+              const beforeDateKnown = before
+                ? !beforeUnknown.has("date")
+                : false
+              const completedUnknown =
+                unknown.has("completedAt") || entry.completedAt === "unknown"
               return (
-                <details key={entry.at}>
+                <details key={`${entry.at ?? "unknown"}-${i}`}>
                   <summary>
-                    {action} ·{" "}
+                    {label} ·{" "}
                     {before &&
+                      dateKnown &&
+                      beforeDateKnown &&
                       before.date !== entry.date &&
                       format(before.date) + " → "}
-                    {format(entry.date, { dateStyle: "medium" })}
+                    {dateKnown
+                      ? format(entry.date, { dateStyle: "medium" })
+                      : "Date unknown"}
                   </summary>
-                  <strong>{entry.title}</strong> · {entry.minutes} min ·{" "}
-                  {entry.done ? "Complete" : "Open"}
-                  <p>{entry.notes}</p>
-                  <small>{new Date(entry.at).toLocaleString()}</small>
+                  {unknown.has("title") ? (
+                    <em>Title unknown</em>
+                  ) : (
+                    <strong>{entry.title}</strong>
+                  )}{" "}
+                  ·{" "}
+                  {unknown.has("minutes")
+                    ? "Minutes unknown"
+                    : `${entry.minutes} min`}{" "}
+                  ·{" "}
+                  {unknown.has("done")
+                    ? "Completion state unknown"
+                    : entry.done
+                      ? "Complete"
+                      : "Open"}
+                  {completedUnknown && (
+                    <small> · Completion time unknown</small>
+                  )}
+                  {unknown.has("notes") ? (
+                    <p>Notes unknown</p>
+                  ) : (
+                    <p>{entry.notes}</p>
+                  )}
+                  <small>
+                    {unknown.has("occurredAt") || !entry.at
+                      ? "Time unknown"
+                      : new Date(entry.at).toLocaleString()}
+                    {actor && ` · ${actor}`}
+                  </small>
                 </details>
               )
             })
