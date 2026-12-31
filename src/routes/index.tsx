@@ -24,6 +24,53 @@ export const Route = createFileRoute("/")({ component: App })
 
 type Loaded = { user: UserProfile; items: Array<Item> }
 
+type StarterPending = {
+  userId: string
+  today: string
+  mutations: Array<{ id: string; requestId: string }>
+}
+
+const starterStorageKey = "dossier.starterPending"
+
+function readStarterPending(): StarterPending | null {
+  try {
+    const value: unknown = JSON.parse(
+      sessionStorage.getItem(starterStorageKey) ?? "null"
+    )
+    if (!value || typeof value !== "object" || Array.isArray(value)) return null
+    const record = value as Record<string, unknown>
+    if (
+      typeof record.userId !== "string" ||
+      typeof record.today !== "string" ||
+      !Array.isArray(record.mutations) ||
+      record.mutations.length === 0
+    )
+      return null
+    const mutations = record.mutations.filter(
+      (entry): entry is { id: string; requestId: string } =>
+        Boolean(
+          entry &&
+          typeof entry === "object" &&
+          typeof (entry as Record<string, unknown>).id === "string" &&
+          typeof (entry as Record<string, unknown>).requestId === "string"
+        )
+    )
+    if (mutations.length !== record.mutations.length) return null
+    return { userId: record.userId, today: record.today, mutations }
+  } catch {
+    return null
+  }
+}
+
+function writeStarterPending(value: StarterPending | null) {
+  try {
+    if (value) sessionStorage.setItem(starterStorageKey, JSON.stringify(value))
+    else sessionStorage.removeItem(starterStorageKey)
+  } catch {
+    return
+  }
+}
+
 function upsertItem(items: Array<Item>, item: Item) {
   return items.some((existing) => existing.id === item.id)
     ? items.map((existing) => (existing.id === item.id ? item : existing))
@@ -41,12 +88,10 @@ function App() {
     message: string
   } | null>(null)
   const [localVaultExists, setLocalVaultExists] = useState(false)
+  const [starterPending, setStarterPending] = useState(false)
   const loadSeq = useRef(0)
   const dataSeq = useRef(0)
-  const starterRef = useRef<{
-    today: string
-    mutations: Array<{ id: string; requestId: string }>
-  } | null>(null)
+  const starterRef = useRef<StarterPending | null>(null)
 
   const applyData = useCallback(
     (updater: (current: Loaded | null) => Loaded | null) => {
@@ -82,6 +127,20 @@ function App() {
         }
       }
       if (seq !== loadSeq.current) return
+      const pending = readStarterPending()
+      const today = todayInTimeZone(nextUser.timezone)
+      if (
+        pending &&
+        pending.userId === nextUser.id &&
+        pending.today === today
+      ) {
+        starterRef.current = pending
+        setStarterPending(true)
+      } else {
+        if (pending) writeStarterPending(null)
+        starterRef.current = null
+        setStarterPending(false)
+      }
       dataSeq.current += 1
       setData({ user: nextUser, items })
       setLocked(false)
@@ -245,9 +304,15 @@ function App() {
     setError("")
     try {
       const today = todayInTimeZone(data.user.timezone)
+      const userId = data.user.id
       const seed = starter(today)
-      if (!starterRef.current || starterRef.current.today !== today) {
+      if (
+        !starterRef.current ||
+        starterRef.current.today !== today ||
+        starterRef.current.userId !== userId
+      ) {
         starterRef.current = {
+          userId,
           today,
           mutations: seed.map(() => ({
             id: crypto.randomUUID(),
@@ -255,7 +320,10 @@ function App() {
           })),
         }
       }
-      const mutations = starterRef.current.mutations
+      const pending = starterRef.current
+      setStarterPending(true)
+      writeStarterPending(pending)
+      const mutations = pending.mutations
       for (let index = 0; index < seed.length; index += 1) {
         const item = seed[index]
         const mutation = mutations[index]
@@ -274,6 +342,8 @@ function App() {
         )
       }
       starterRef.current = null
+      setStarterPending(false)
+      writeStarterPending(null)
     } catch (cause) {
       if (handleAuthError(cause)) return
       setError(
@@ -385,6 +455,7 @@ function App() {
       localVaultExists={localVaultExists}
       onImported={onImported}
       addStarter={addStarter}
+      starterPending={starterPending}
     />
   )
 }

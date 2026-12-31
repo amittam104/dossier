@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite dev --port 3000",
+    "dev": "pnpm db:migrate:local && vite dev --port 3000",
+    "db:migrate:local": "CI=true cf d1 migrations apply 5884e9e7-6728-4b83-bbe4-0a6e75c88eec --local",
+    "db:migrate:preview": "cf d1 migrations apply 5884e9e7-6728-4b83-bbe4-0a6e75c88eec",
+    "db:migrate:production": "cf d1 migrations apply 77835d90-05f3-46d9-8c99-65f402fac705",
     "generate-routes": "tsr generate",
     "build": "vite build",
     "preview": "vite preview",

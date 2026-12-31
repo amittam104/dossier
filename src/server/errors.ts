@@ -27,6 +27,23 @@ export function json(data: unknown, status = 200) {
   })
 }
 
+function formatServerError(error: Error) {
+  const stack = error.stack ?? `${error.name}: ${error.message}`
+  return stack
+    .split("\n")
+    .map((line) => line.replace(/\s*params:.*$/i, ""))
+    .join("\n")
+    .slice(0, 4000)
+}
+
+export function logServerError(error: unknown) {
+  if (error instanceof Error) {
+    console.error("Unexpected server error:", formatServerError(error))
+  } else {
+    console.error("Unexpected server error.")
+  }
+}
+
 export function errorResponse(error: HttpError) {
   return json(
     { error: error.code, message: error.message, ...error.extra },
