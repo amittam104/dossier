@@ -33,6 +33,8 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useState } from "react"
+import { ImportPlan } from "./import-plan"
+import type { UserProfile } from "@/lib/api"
 
 export function Brand() {
   return (
@@ -102,8 +104,14 @@ export function Workspace({
   navigate,
   lock,
   busy,
+  email,
   children,
-}: Props & { lock: () => void; busy: boolean; children: ReactNode }) {
+}: Props & {
+  lock: () => void
+  busy: boolean
+  email?: string
+  children: ReactNode
+}) {
   return (
     <SidebarProvider>
       <Navigation page={page} navigate={navigate} />
@@ -117,8 +125,13 @@ export function Workspace({
           <span className="text-sm font-medium">
             {page === "Settings" ? "Settings" : "Daily planner"}
           </span>
+          {email && (
+            <span className="ml-auto hidden truncate text-xs text-muted-foreground sm:inline">
+              {email}
+            </span>
+          )}
           <Button
-            className="ml-auto"
+            className={email ? "" : "ml-auto"}
             variant="outline"
             size="sm"
             disabled={busy}
@@ -135,15 +148,21 @@ export function Workspace({
     </SidebarProvider>
   )
 }
-export const durationKey = "dossier.defaultMinutes"
 export function Settings({
   minutes,
   change,
+  user,
+  localVaultExists,
+  onImported,
 }: {
   minutes: number
-  change: (n: number) => void
+  change: (n: number) => Promise<boolean>
+  user: UserProfile
+  localVaultExists: boolean
+  onImported: () => Promise<void>
 }) {
   const [message, setMessage] = useState("")
+  const [saving, setSaving] = useState(false)
   return (
     <div className="grid max-w-2xl gap-6">
       <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
@@ -158,21 +177,26 @@ export function Settings({
         <CardContent>
           <form
             className="grid justify-items-start gap-4"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault()
               const n = Number(new FormData(e.currentTarget).get("minutes"))
+              setSaving(true)
               try {
-                localStorage.setItem(durationKey, String(n))
-                change(n)
-                setMessage("Saved in this browser.")
-              } catch {
-                setMessage("Could not save. Check browser storage.")
+                const ok = await change(n)
+                setMessage(
+                  ok
+                    ? "Saved to your Dossier account."
+                    : "Could not save settings. Try again."
+                )
+              } finally {
+                setSaving(false)
               }
             }}
           >
             <label className="grid gap-2 text-sm font-medium">
               Default minutes
               <Input
+                key={minutes}
                 type="number"
                 min={1}
                 max={1440}
@@ -182,7 +206,9 @@ export function Settings({
                 onChange={() => setMessage("")}
               />
             </label>
-            <Button type="submit">Save settings</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : "Save settings"}
+            </Button>
             <span role="status" className="text-sm text-muted-foreground">
               {message}
             </span>
@@ -191,15 +217,35 @@ export function Settings({
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Account and sync</CardTitle>
+          <CardDescription>
+            Your plan is stored in Dossier and synced across your devices.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-2 text-sm text-muted-foreground">
+          <p>Signed in as {user.email}</p>
+          <p>Dates follow your timezone: {user.timezone}</p>
+          <p>
+            Changes save to the server with a revision check, so an edit from
+            another device is shown as a conflict instead of being overwritten.
+          </p>
+        </CardContent>
+      </Card>
+      <ImportPlan localVaultExists={localVaultExists} onImported={onImported} />
+      <Card>
+        <CardHeader>
           <CardTitle>Privacy and storage</CardTitle>
           <CardDescription>
-            Your password unlocks your encrypted plan in this browser. It does
-            not sign you into an online account.
+            Dossier is private to your Cloudflare Access account. The old
+            browser-encrypted plan is left untouched until you choose to import
+            it.
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground">
-          Lock the plan before stepping away. Reloading locks it too. There is
-          no sync or password recovery. Clearing site data removes the plan.
+          Lock the plan before stepping away. Your browser session stays signed
+          in through Cloudflare Access. Importing a local plan never sends your
+          password or key, and the original encrypted copy stays in this
+          browser.
         </CardContent>
       </Card>
     </div>

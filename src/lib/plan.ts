@@ -5,9 +5,17 @@ export type Topic = {
   notes: string
   done: boolean
 }
+export type HistoryEntry = Topic & {
+  at: string | null
+  action?: string
+  actor?: string
+  completedAt?: string | null
+  unknownFields?: string[]
+}
 export type Item = Topic & {
   id: string
-  history: Array<Topic & { at: string }>
+  revision?: number
+  history: Array<HistoryEntry>
 }
 export const keyOf = (date: Date) =>
   [
@@ -15,6 +23,41 @@ export const keyOf = (date: Date) =>
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0"),
   ].join("-")
+export function isValidDateKey(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, monthNumber, day] = value.split("-").map(Number)
+  if (year < 1900 || year > 9999) return false
+  const date = new Date(Date.UTC(year, monthNumber - 1, day))
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === monthNumber - 1 &&
+    date.getUTCDate() === day
+  )
+}
+export function isValidTimeZone(value: string) {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: value }).format(new Date())
+    return true
+  } catch {
+    return false
+  }
+}
+export function todayInTimeZone(timeZone: string) {
+  if (!isValidTimeZone(timeZone)) return keyOf(new Date())
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date())
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? ""
+  return `${part("year")}-${part("month")}-${part("day")}`
+}
+export const isUuid = (value: string) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value
+  )
 export const parse = (day: string) => new Date(day + "T12:00:00")
 export function shift(day: string, n: number) {
   const d = parse(day)

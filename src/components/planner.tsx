@@ -10,12 +10,20 @@ import {
   BookOpen01Icon,
 } from "@hugeicons/core-free-icons"
 import { Editor } from "./editor"
-import type { Actions } from "./editor"
-import { Workspace, Settings, durationKey } from "./workspace"
+import type { Actions, Mutation } from "./editor"
+import { Workspace, Settings } from "./workspace"
 import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
-import type { Item } from "@/lib/plan"
-import { format, keyOf, monday, month, parse, shift } from "@/lib/plan"
+import type { Item, Topic } from "@/lib/plan"
+import {
+  format,
+  monday,
+  month,
+  parse,
+  shift,
+  todayInTimeZone,
+} from "@/lib/plan"
+import type { UserProfile } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 
 type View = "Today" | "Day" | "Week" | "Month"
@@ -105,30 +113,50 @@ function Arrows({ move, label }: { move: (n: number) => void; label: string }) {
 
 export function Planner({
   items,
+  user,
   lock,
   busy,
   save,
   error,
   clearError,
-}: Actions & {
+  changeSettings,
+  localVaultExists,
+  onImported,
+  addStarter,
+}: Omit<Actions, "save"> & {
   items: Array<Item>
+  user: UserProfile
   lock: () => void
   clearError: () => void
+  save: (
+    topic: Topic,
+    item: Item | undefined,
+    mutation: Mutation
+  ) => Promise<"saved" | "conflict" | "error">
+  changeSettings: (n: number) => Promise<boolean>
+  localVaultExists: boolean
+  onImported: () => Promise<void>
+  addStarter: () => Promise<void>
 }) {
   const [settings, setSettings] = useState(false)
-  const [minutes, setMinutes] = useState(
-    () => Number(localStorage.getItem(durationKey)) || 30
-  )
-  const [today, setToday] = useState(() => keyOf(new Date()))
+  const [minutes, setMinutes] = useState(user.defaultStudyMinutes)
+  const [today, setToday] = useState(() => todayInTimeZone(user.timezone))
   const [view, setView] = useState<View>("Today")
   const [selected, setSelected] = useState(today)
   const day = view === "Today" ? today : selected
   const [mini, setMini] = useState(month(today))
   const [editing, setEditing] = useState<{ date: string; item?: Item }>()
   useEffect(() => {
-    const timer = setInterval(() => setToday(keyOf(new Date())), 15000)
+    setMinutes(user.defaultStudyMinutes)
+  }, [user.defaultStudyMinutes])
+  useEffect(() => {
+    setToday(todayInTimeZone(user.timezone))
+    const timer = setInterval(
+      () => setToday(todayInTimeZone(user.timezone)),
+      15000
+    )
     return () => clearInterval(timer)
-  }, [])
+  }, [user.timezone])
   const start = monday(day)
   const week = items.filter((t) => t.date >= start && t.date < shift(start, 7))
   const daily = items.filter((t) => t.date === day)
@@ -147,7 +175,7 @@ export function Planner({
     setEditing({ date, item })
   }
   function toggle(t: Item) {
-    void save({ ...t, done: !t.done }, t)
+    void save({ ...t, done: !t.done }, t, { requestId: crypto.randomUUID() })
   }
   function row(t: Item) {
     return (
@@ -186,6 +214,7 @@ export function Planner({
     <Workspace
       busy={busy}
       lock={lock}
+      email={user.email}
       page={settings ? "Settings" : isToday ? "Today" : "Schedule"}
       navigate={(page) => {
         setSettings(page === "Settings")
@@ -193,9 +222,35 @@ export function Planner({
       }}
     >
       {settings ? (
-        <Settings minutes={minutes} change={setMinutes} />
+        <Settings
+          minutes={minutes}
+          change={async (n) => {
+            const ok = await changeSettings(n)
+            if (ok) setMinutes(n)
+            return ok
+          }}
+          user={user}
+          localVaultExists={localVaultExists}
+          onImported={onImported}
+        />
       ) : (
         <>
+          {localVaultExists && (
+            <Card className="mb-6">
+              <CardContent className="panel flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <strong>Local encrypted plan found</strong>
+                  <p>
+                    Preview and import it from Settings. The original copy stays
+                    in this browser.
+                  </p>
+                </div>
+                <Button variant="outline" onClick={() => setSettings(true)}>
+                  Import local plan
+                </Button>
+              </CardContent>
+            </Card>
+          )}
           <div className="line headline">
             <div>
               <h1 className="text-2xl font-semibold tracking-tight">
@@ -297,12 +352,23 @@ export function Planner({
                           </Button>
                         </>
                       ) : (
-                        <Button
-                          variant="default"
-                          onClick={() => go("Week", day)}
-                        >
-                          View week
-                        </Button>
+                        <>
+                          <Button
+                            variant="default"
+                            onClick={() => go("Week", day)}
+                          >
+                            View week
+                          </Button>
+                          {items.length === 0 && (
+                            <Button
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => void addStarter()}
+                            >
+                              Add starter plan
+                            </Button>
+                          )}
+                        </>
                       )}
                     </div>
                   </CardContent>
@@ -426,17 +492,22 @@ export function Planner({
           day={editing.date}
           busy={busy}
           error={error}
+          userId={user.id}
           close={() => {
             setEditing(undefined)
             clearError()
           }}
-          save={async (topic, prior) => {
-            const ok = await save(topic, prior)
-            if (ok) {
+          save={async (topic, prior, mutation) => {
+            if (!mutation) return false
+            const result = await save(topic, prior, mutation)
+            if (result === "saved") {
               setEditing(undefined)
+              clearError()
               if (topic.date !== day) go("Day", topic.date)
+            } else if (result === "conflict") {
+              setEditing(undefined)
             }
-            return ok
+            return result === "saved"
           }}
         />
       )}
