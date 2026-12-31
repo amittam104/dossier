@@ -40,10 +40,8 @@ export type ItemDto = {
   history: HistoryDto[]
 }
 
-const MAX_TITLE = 120
-const MAX_NOTES = 1200
-const IMPORT_MAX_TITLE = 500
-const IMPORT_MAX_NOTES = 20000
+const MAX_TITLE = 500
+const MAX_NOTES = 20000
 const IMPORT_MAX_ITEMS = 250
 const IMPORT_MAX_HISTORY = 2000
 
@@ -686,7 +684,7 @@ function normalizeImportHistory(
   const unknownFields: string[] = []
   let title = fallback.title
   if (typeof record.title === "string" && record.title.trim()) {
-    if (record.title.length <= IMPORT_MAX_TITLE) title = record.title
+    if (record.title.length <= MAX_TITLE) title = record.title
     else unknownFields.push("title")
   } else unknownFields.push("title")
   let date = fallback.date
@@ -704,7 +702,7 @@ function normalizeImportHistory(
   else unknownFields.push("minutes")
   let notes = fallback.notes
   if (typeof record.notes === "string") {
-    if (record.notes.length <= IMPORT_MAX_NOTES) notes = record.notes
+    if (record.notes.length <= MAX_NOTES) notes = record.notes
     else unknownFields.push("notes")
   } else unknownFields.push("notes")
   let done = fallback.done
@@ -724,7 +722,7 @@ function normalizeImportItem(
   const record = raw as Record<string, unknown>
   if (typeof record.id !== "string" || !isUuid(record.id)) return null
   if (typeof record.title !== "string" || !record.title.trim()) return null
-  if (record.title.length > IMPORT_MAX_TITLE) return null
+  if (record.title.length > MAX_TITLE) return null
   if (typeof record.date !== "string" || !isValidDateKey(record.date))
     return null
   if (
@@ -734,10 +732,7 @@ function normalizeImportItem(
     record.minutes > 1440
   )
     return null
-  if (
-    typeof record.notes !== "string" ||
-    record.notes.length > IMPORT_MAX_NOTES
-  )
+  if (typeof record.notes !== "string" || record.notes.length > MAX_NOTES)
     return null
   if (typeof record.done !== "boolean") return null
   const historyRaw = record.history

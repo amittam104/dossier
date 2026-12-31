@@ -1,6 +1,6 @@
 import { createMiddleware, createStart } from "@tanstack/react-start"
 import { authenticate } from "@/server/auth"
-import { errorResponse, HttpError, json } from "@/server/errors"
+import { errorResponse, HttpError, json, logServerError } from "@/server/errors"
 
 const authMiddleware = createMiddleware({ type: "request" }).server(
   async ({ request, next }) => {
@@ -9,6 +9,7 @@ const authMiddleware = createMiddleware({ type: "request" }).server(
       return next({ context: { session } })
     } catch (error) {
       if (error instanceof HttpError) return errorResponse(error)
+      logServerError(error)
       return json(
         {
           error: "internal_error",

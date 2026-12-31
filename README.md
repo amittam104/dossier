@@ -1,3 +1,7 @@
+## Database setup
+
+D1 tables come from `migrations/`. `pnpm dev` applies local migrations before starting Vite. Before deploying a preview build, apply migrations to the remote preview database with `pnpm db:migrate:preview`; the Workers workflow applies production migrations before deploying `main`.
+
 # TanStack Start + shadcn/ui
 
 This is a template for a new TanStack Start project with React, TypeScript, and shadcn/ui.

@@ -83,7 +83,7 @@ export function Editor({
           Topic
           <Input
             required
-            maxLength={120}
+            maxLength={500}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="What will you study?"
@@ -125,7 +125,7 @@ export function Editor({
           Study instructions
           <Textarea
             name="notes"
-            maxLength={1200}
+            maxLength={20000}
             defaultValue={item?.notes}
             placeholder="Add a clause, source or objective"
           />

@@ -123,6 +123,7 @@ export function Planner({
   localVaultExists,
   onImported,
   addStarter,
+  starterPending,
 }: Omit<Actions, "save"> & {
   items: Array<Item>
   user: UserProfile
@@ -137,6 +138,7 @@ export function Planner({
   localVaultExists: boolean
   onImported: () => Promise<void>
   addStarter: () => Promise<void>
+  starterPending: boolean
 }) {
   const [settings, setSettings] = useState(false)
   const [minutes, setMinutes] = useState(user.defaultStudyMinutes)
@@ -332,7 +334,7 @@ export function Planner({
                             ? "Every item for this day is complete."
                             : "Add a study item or choose another day.")}
                     </p>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                       {next ? (
                         <>
                           <Button
@@ -359,7 +361,7 @@ export function Planner({
                           >
                             View week
                           </Button>
-                          {items.length === 0 && (
+                          {items.length === 0 && !starterPending && (
                             <Button
                               variant="outline"
                               disabled={busy}
@@ -369,6 +371,15 @@ export function Planner({
                             </Button>
                           )}
                         </>
+                      )}
+                      {starterPending && (
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => void addStarter()}
+                        >
+                          Resume starter plan
+                        </Button>
                       )}
                     </div>
                   </CardContent>
